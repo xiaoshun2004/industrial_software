@@ -115,4 +115,14 @@ public class ModTasks implements Serializable {
      * 计算类型（GPU等）（可选）
      */
     private String computeResource;
+
+    /**
+     * 进程ID
+     */
+    private Long pid;
+
+    /**
+     * 进程退出码
+     */
+    private Integer exitCode;
 }

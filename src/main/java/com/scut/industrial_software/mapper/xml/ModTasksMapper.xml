@@ -218,6 +218,7 @@
     <update id="markTaskCompleted">
         UPDATE mod_tasks
         SET status = 'completed',
+            exit_code = #{exitCode},
             progress = 100,
             end_time = NOW(),
             error_msg = NULL
@@ -228,6 +229,7 @@
     <update id="markTaskFailed">
         UPDATE mod_tasks
         SET status = 'failed',
+            exit_code = #{exitCode},
             end_time = NOW(),
             error_msg = #{errorMsg}
         WHERE task_id = #{taskId}

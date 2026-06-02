@@ -15,7 +15,7 @@ spring:
   datasource:
     url: jdbc:mysql://127.0.0.1:3306/industrial_software?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
     username: root
-    password: zyh101411424
+    password: ty050112
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   jpa:
@@ -65,7 +65,9 @@ ali:
 
 files:
   upload:
-    path: E:/data/files/
+    path: D:\实习\实习项目Files\upload
+  tasks:
+    path: D:\实习\实习项目Files\tasks
 
 # 平台证书生成的相关配置（暂不需要管）
 ptc:
@@ -123,6 +125,11 @@ monitor:
     # 单服务器模式下用于兼容任务展示的本机标识
     id: 1
     name: local-server
+
+# 英特求解器配置
+solver:
+  inte:
+    exe-path: D:/ITIS/INTESIM-FMBD2.0/SOFT/solver
 
 # 阿里云配置(生产环境不要把密钥放在这里，放在环境变量中，或者放入Nacos/Apollo配置中心中)
 aliyun:

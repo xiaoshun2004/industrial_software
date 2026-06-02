@@ -12,8 +12,10 @@ import com.scut.industrial_software.model.dto.TaskRuntimeSnapshotDTO;
 import com.scut.industrial_software.model.entity.ModTasks;
 import com.scut.industrial_software.model.vo.MonitorVO;
 import com.scut.industrial_software.service.IMonitorService;
+import com.scut.industrial_software.utils.TaskDirectoryManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -23,6 +25,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
@@ -50,6 +55,9 @@ public class MonitorServiceImpl extends ServiceImpl<ModTasksMapper, ModTasks> im
     private String localServerName;
 
     private final Executor taskExecutor;
+
+    @Autowired
+    private TaskDirectoryManager taskDirectoryManager;
 
     private final Map<String, ProcessInfoDTO> processMap = new ConcurrentHashMap<>();
 
@@ -161,25 +169,57 @@ public class MonitorServiceImpl extends ServiceImpl<ModTasksMapper, ModTasks> im
             return false;
         }
 
-        launchProgramAsync(normalizeTaskKey(taskIdInt), taskIdInt, serverId, serverName);
+        launchProgramAsync(normalizeTaskKey(taskIdInt), taskIdInt, task.getCreatorId(), serverId, serverName);
         return true;
     }
 
     /**
      *  启动异步线程执行任务
      */
-    private void launchProgramAsync(String taskId, Integer taskIdInt, Integer serverId, String serverName) {
+    private void launchProgramAsync(String taskId, Integer taskIdInt, Integer userId,
+                                      Integer serverId, String serverName) {
         CompletableFuture.runAsync(() -> {
             Process process = null;
             try {
-                File file = new File(programPath);
-                if (!file.exists()) {
-                    markFailedAfterRunning(taskIdInt, taskId, "程序路径不正确: " + programPath);
-                    return;
+                String launchPath;
+                Path inputDir = null;
+                if (userId != null) {
+                    inputDir = taskDirectoryManager.getInputDir(userId, taskIdInt);
+                    Path runBat = inputDir.resolve("run.bat");
+                    if (Files.isRegularFile(runBat)) {
+                        launchPath = runBat.toString();
+                    } else {
+                        File file = new File(programPath);
+                        if (!file.exists()) {
+                            markFailedAfterRunning(taskIdInt, taskId, "程序路径不正确: " + programPath);
+                            return;
+                        }
+                        launchPath = programPath;
+                    }
+                } else {
+                    File file = new File(programPath);
+                    if (!file.exists()) {
+                        markFailedAfterRunning(taskIdInt, taskId, "程序路径不正确: " + programPath);
+                        return;
+                    }
+                    launchPath = programPath;
                 }
 
-                process = new ProcessBuilder(programPath).start();
-                ProcessInfoDTO processInfo = new ProcessInfoDTO(process, process.pid(), LocalDateTime.now());
+                ProcessBuilder pb = new ProcessBuilder(launchPath);
+                if (inputDir != null) {
+                    pb.directory(inputDir.toFile());
+                }
+                process = pb.start();
+                long pid = process.pid();
+
+                // 记录 PID 到数据库
+                LambdaUpdateWrapper<ModTasks> pidUpdate = new LambdaUpdateWrapper<>();
+                pidUpdate.eq(ModTasks::getTaskId, taskIdInt)
+                        .eq(ModTasks::getStatus, TaskStatusConstants.RUNNING)
+                        .set(ModTasks::getPid, pid);
+                baseMapper.update(null, pidUpdate);
+
+                ProcessInfoDTO processInfo = new ProcessInfoDTO(process, pid, LocalDateTime.now());
                 processInfo.setStatus(TaskStatusConstants.RUNNING);
                 processInfo.setProgress(0);
                 processInfo.setServerId(serverId);
@@ -198,12 +238,12 @@ public class MonitorServiceImpl extends ServiceImpl<ModTasksMapper, ModTasks> im
                     if (exitCode == 0) {
                         latestInfo.setStatus(TaskStatusConstants.COMPLETED);
                         latestInfo.setProgress(100);
-                        baseMapper.markTaskCompleted(taskIdInt);
+                        baseMapper.markTaskCompleted(taskIdInt, exitCode);
                     } else {
                         String errorMsg = "程序退出码=" + exitCode;
                         latestInfo.setStatus(TaskStatusConstants.FAILED);
                         latestInfo.setErrorMsg(errorMsg);
-                        baseMapper.markTaskFailed(taskIdInt, errorMsg);
+                        baseMapper.markTaskFailed(taskIdInt, exitCode, errorMsg);
                     }
                 }
             } catch (InterruptedException e) {
@@ -225,7 +265,7 @@ public class MonitorServiceImpl extends ServiceImpl<ModTasksMapper, ModTasks> im
      * 标记运行后失败的任务
      */
     private void markFailedAfterRunning(Integer taskIdInt, String taskId, String errorMsg) {
-        baseMapper.markTaskFailed(taskIdInt, errorMsg);
+        baseMapper.markTaskFailed(taskIdInt, null, errorMsg);
         ProcessInfoDTO info = processMap.get(taskId);
         if (info != null) {
             info.setStatus(TaskStatusConstants.FAILED);

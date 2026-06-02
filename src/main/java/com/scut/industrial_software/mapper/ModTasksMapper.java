@@ -99,12 +99,14 @@ public interface ModTasksMapper extends BaseMapper<ModTasks> {
     /**
      * 将 running 任务标记为 completed。
      */
-    int markTaskCompleted(@Param("taskId") Integer taskId);
+    int markTaskCompleted(@Param("taskId") Integer taskId,
+                          @Param("exitCode") Integer exitCode);
 
     /**
      * 将 running 任务标记为 failed。
      */
     int markTaskFailed(@Param("taskId") Integer taskId,
+                       @Param("exitCode") Integer exitCode,
                        @Param("errorMsg") String errorMsg);
 
     /**
